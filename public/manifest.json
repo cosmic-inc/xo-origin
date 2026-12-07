@@ -1,0 +1,19 @@
+{
+  "name": "XO Origin Game Engine & Studio",
+  "short_name": "XO Origin",
+  "description": "Zero-crash, hardware-adaptive 2D WebGL2 Game Engine & AI Studio for Mobile & Android TV.",
+  "start_url": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#000000",
+  "theme_color": "#00F0FF",
+  "categories": ["games", "developer"],
+  "icons": [
+    {
+      "src": "./default-assets/xo-logo.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
