@@ -99,15 +99,29 @@ export function createGameModule() {
       engine.renderer.ambientLight = [0.72, 0.74, 0.86];
       engine.physics.gravity = 1150;
 
+      engine.scene.add(
+        createEntity({
+          id: 'ground',
+          tag: 'ground',
+          x: -1600,
+          y: 220,
+          width: 3200,
+          height: 80,
+          tint: [0.06, 0.52, 0.38, 1],
+          body: new RigidBody2D({ isStatic: true }),
+        })
+      );
+
       const player = createEntity({
         id: 'hero',
         tag: 'player',
         x: 0,
-        y: -40,
+        y: 80,
         width: 56,
         height: 56,
-        glow: 0.7,
-        light: { radius: 0.3, intensity: 1.0, r: 0, g: 0.94, b: 1 },
+        glow: 0.85,
+        tint: [0.0, 0.94, 1.0, 1.0],
+        light: { radius: 0.32, intensity: 1.1, r: 0, g: 0.94, b: 1 },
         body: new RigidBody2D({ gravityScale: 1 }),
       });
       engine.scene.add(player);

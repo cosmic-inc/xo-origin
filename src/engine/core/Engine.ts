@@ -198,7 +198,24 @@ export class Engine {
     this.input.update();
     this.activeModule?.onUpdate?.(this, dt);
     this.scene.update(dt);
-    this.physics.step(this.scene.getAll(), dt);
+    const entities = this.scene.getAll();
+    if (this.physicsWorker.isActive && entities.length > 24) {
+      const snapshot = entities
+        .filter((e) => e.active && e.body && !e.body.isStatic)
+        .map((e) => ({
+          id: e.id,
+          x: e.x,
+          y: e.y,
+          vx: e.body!.vx,
+          vy: e.body!.vy,
+          w: e.width,
+          h: e.height,
+          gravityScale: e.body!.gravityScale,
+          isStatic: false,
+        }));
+      this.physicsWorker.stepAsync(snapshot, this.physics.gravity, dt, () => {});
+    }
+    this.physics.step(entities, dt);
     this.particles.update(dt);
   }
 

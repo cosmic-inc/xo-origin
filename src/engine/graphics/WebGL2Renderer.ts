@@ -8,7 +8,7 @@
 
 import { HardwareProfiler, type GraphicsConfig } from '../hardware/HardwareProfiler';
 import type { Camera2D } from './Camera2D';
-import type { PointLight2D, Renderer, SpriteDrawOptions, TextDrawOptions } from './Renderer';
+import type { LineDrawOptions, PointLight2D, Renderer, SpriteDrawOptions, TextDrawOptions } from './Renderer';
 import { ShaderLibrary } from './ShaderLibrary';
 import { TextureAtlas, type ManagedTexture } from './TextureAtlas';
 
@@ -46,8 +46,11 @@ export class WebGL2Renderer implements Renderer {
   private lightColorBuf = new Float32Array(16 * 3);
   private textTextureKeys = new Map<string, string>();
   private radialGlowTex: ManagedTexture;
+  private contextLost = false;
+  private canvasElement: HTMLCanvasElement;
 
   constructor(canvas: HTMLCanvasElement) {
+    this.canvasElement = canvas;
     const gl = canvas.getContext('webgl2', {
       alpha: false,
       antialias: false,
@@ -67,7 +70,24 @@ export class WebGL2Renderer implements Renderer {
     this.initBatchBuffers();
     this.radialGlowTex = this.textures.createRadialGlowTexture('__xo_radial_glow', 64);
     this.resize(canvas.clientWidth || 1280, canvas.clientHeight || 720);
+
+    canvas.addEventListener('webglcontextlost', this.handleContextLost);
+    canvas.addEventListener('webglcontextrestored', this.handleContextRestored);
   }
+
+  private handleContextLost = (e: Event): void => {
+    e.preventDefault();
+    this.contextLost = true;
+  };
+
+  private handleContextRestored = (): void => {
+    this.contextLost = false;
+    this.initShaders();
+    this.initBatchBuffers();
+    this.textures.clear();
+    this.radialGlowTex = this.textures.createRadialGlowTexture('__xo_radial_glow', 64);
+    this.resize(this.canvasElement.clientWidth || 1280, this.canvasElement.clientHeight || 720);
+  };
 
   public setCamera(camera: Camera2D): void {
     this.camera = camera;
@@ -194,6 +214,7 @@ export class WebGL2Renderer implements Renderer {
   }
 
   public beginFrame(clearR = 0.03, clearG = 0.04, clearB = 0.08): void {
+    if (this.contextLost) return;
     const gl = this.gl;
     this.frameCounter++;
     this.lights.length = 0;
@@ -228,6 +249,7 @@ export class WebGL2Renderer implements Renderer {
   }
 
   public drawSprite(opts: SpriteDrawOptions): void {
+    if (this.contextLost) return;
     const screenSpace = Boolean(opts.screenSpace);
     if (screenSpace !== this.currentScreenSpace) {
       this.flushBatch();
@@ -263,8 +285,11 @@ export class WebGL2Renderer implements Renderer {
     const b = opts.b ?? 1;
     const a = opts.a ?? 1;
     const glow = opts.glow ?? 0;
-    const u0 = opts.flipX ? 1 : 0;
-    const u1 = opts.flipX ? 0 : 1;
+    const uvRect = opts.uv ?? [0, 0, 1, 1];
+    const u0 = opts.flipX ? uvRect[2] : uvRect[0];
+    const u1 = opts.flipX ? uvRect[0] : uvRect[2];
+    const v0 = uvRect[1];
+    const v1 = uvRect[3];
 
     const x = opts.x;
     const y = opts.y;
@@ -296,23 +321,46 @@ export class WebGL2Renderer implements Renderer {
     let offset = this.quadCount * 4 * this.FLOATS_PER_VERTEX;
     const vd = this.vertexData;
 
-    vd[offset++] = x0; vd[offset++] = y0; vd[offset++] = u0; vd[offset++] = 0;
+    vd[offset++] = x0; vd[offset++] = y0; vd[offset++] = u0; vd[offset++] = v0;
     vd[offset++] = r;  vd[offset++] = g;  vd[offset++] = b;  vd[offset++] = a;
     vd[offset++] = texIndex; vd[offset++] = glow;
 
-    vd[offset++] = x1; vd[offset++] = y1; vd[offset++] = u1; vd[offset++] = 0;
+    vd[offset++] = x1; vd[offset++] = y1; vd[offset++] = u1; vd[offset++] = v0;
     vd[offset++] = r;  vd[offset++] = g;  vd[offset++] = b;  vd[offset++] = a;
     vd[offset++] = texIndex; vd[offset++] = glow;
 
-    vd[offset++] = x2; vd[offset++] = y2; vd[offset++] = u1; vd[offset++] = 1;
+    vd[offset++] = x2; vd[offset++] = y2; vd[offset++] = u1; vd[offset++] = v1;
     vd[offset++] = r;  vd[offset++] = g;  vd[offset++] = b;  vd[offset++] = a;
     vd[offset++] = texIndex; vd[offset++] = glow;
 
-    vd[offset++] = x3; vd[offset++] = y3; vd[offset++] = u0; vd[offset++] = 1;
+    vd[offset++] = x3; vd[offset++] = y3; vd[offset++] = u0; vd[offset++] = v1;
     vd[offset++] = r;  vd[offset++] = g;  vd[offset++] = b;  vd[offset++] = a;
     vd[offset++] = texIndex; vd[offset++] = glow;
 
     this.quadCount++;
+  }
+
+  public drawLine(opts: LineDrawOptions): void {
+    const dx = opts.x2 - opts.x1;
+    const dy = opts.y2 - opts.y1;
+    const len = Math.hypot(dx, dy);
+    if (len < 0.001) return;
+    const thickness = opts.thickness ?? 3;
+    const cx = (opts.x1 + opts.x2) * 0.5;
+    const cy = (opts.y1 + opts.y2) * 0.5;
+    this.drawSprite({
+      x: cx - len * 0.5,
+      y: cy - thickness * 0.5,
+      w: len,
+      h: thickness,
+      rotation: Math.atan2(dy, dx),
+      r: opts.r ?? 0,
+      g: opts.g ?? 0.94,
+      b: opts.b ?? 1,
+      a: opts.a ?? 1,
+      glow: opts.glow ?? 1.0,
+      screenSpace: opts.screenSpace,
+    });
   }
 
   public drawCircle(

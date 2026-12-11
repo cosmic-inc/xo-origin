@@ -203,7 +203,7 @@ export function ProfilePage({
                 type="text"
                 value={form.githubHubRepo}
                 onChange={(e) => updateField('githubHubRepo', e.target.value)}
-                placeholder="cosmic-inc/xo-origin"
+                placeholder="cosmic-inc/xo-origin-hub"
                 className="xo-focusable w-full px-3 py-2 rounded-xl bg-black/60 border border-white/10 text-xs text-white outline-none focus:border-cyan-400"
               />
             </div>

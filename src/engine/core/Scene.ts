@@ -7,11 +7,13 @@ import type { Camera2D } from '../graphics/Camera2D';
 import type { ParallaxSystem } from '../graphics/ParallaxSystem';
 import type { ParticleSystem } from '../graphics/ParticleSystem';
 import type { Renderer } from '../graphics/Renderer';
+import type { Tilemap } from '../graphics/Tilemap';
 
 export class Scene {
   public name = 'MainScene';
   public clearColor: [number, number, number] = [0.03, 0.04, 0.08];
   public ySortEnabled = false;
+  public tilemap?: Tilemap;
   public customRender?: (renderer: Renderer, camera: Camera2D, alpha: number) => void;
   public customUpdate?: (dt: number) => void;
 
@@ -56,6 +58,7 @@ export class Scene {
     for (let i = 0; i < this.entities.length; i++) {
       const ent = this.entities[i];
       if (ent && ent.active) {
+        ent.animator?.update(dt);
         ent.onUpdate?.(ent, dt);
       }
     }
@@ -73,6 +76,9 @@ export class Scene {
 
     // 1. Parallax Multi-Layer Background
     parallax.render(renderer, camera);
+
+    // 1b. Optional Viewport-Culled Tilemap Layer
+    this.tilemap?.render(renderer, camera);
 
     // 2. Layer & Y-Sort Entities
     const sorted = [...this.entities].sort((a, b) => {
@@ -107,6 +113,7 @@ export class Scene {
         h: ent.height * ent.scaleY,
         rotation: ent.rotation,
         textureId: ent.textureId,
+        uv: ent.animator?.getUVRect(),
         r: ent.tint[0],
         g: ent.tint[1],
         b: ent.tint[2],

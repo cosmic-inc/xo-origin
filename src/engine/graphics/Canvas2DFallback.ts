@@ -5,7 +5,7 @@
 
 import { HardwareProfiler, type GraphicsConfig } from '../hardware/HardwareProfiler';
 import type { Camera2D } from './Camera2D';
-import type { PointLight2D, Renderer, SpriteDrawOptions, TextDrawOptions } from './Renderer';
+import type { LineDrawOptions, PointLight2D, Renderer, SpriteDrawOptions, TextDrawOptions } from './Renderer';
 import { TextureAtlas, type ManagedTexture } from './TextureAtlas';
 
 export class Canvas2DFallback implements Renderer {
@@ -106,11 +106,43 @@ export class Canvas2DFallback implements Renderer {
 
     const tex = opts.textureId ? this.textures.get(opts.textureId, this.frameCounter) : undefined;
     if (tex) {
-      ctx.drawImage(tex.source, -opts.w * 0.5, -opts.h * 0.5, opts.w, opts.h);
+      if (opts.uv) {
+        const [u0, v0, u1, v1] = opts.uv;
+        const sx = u0 * tex.width;
+        const sy = v0 * tex.height;
+        const sw = Math.max(1, (u1 - u0) * tex.width);
+        const sh = Math.max(1, (v1 - v0) * tex.height);
+        ctx.drawImage(tex.source, sx, sy, sw, sh, -opts.w * 0.5, -opts.h * 0.5, opts.w, opts.h);
+      } else {
+        ctx.drawImage(tex.source, -opts.w * 0.5, -opts.h * 0.5, opts.w, opts.h);
+      }
     } else {
       ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
       ctx.fillRect(-opts.w * 0.5, -opts.h * 0.5, opts.w, opts.h);
     }
+    ctx.restore();
+  }
+
+  public drawLine(opts: LineDrawOptions): void {
+    const ctx = this.ctx;
+    this.drawCount++;
+    ctx.save();
+    this.applyTransform(opts.screenSpace);
+    ctx.globalAlpha = opts.a ?? 1;
+    const r = Math.round((opts.r ?? 0) * 255);
+    const g = Math.round((opts.g ?? 0.94) * 255);
+    const b = Math.round((opts.b ?? 1) * 255);
+    if ((opts.glow ?? 0) > 0.1) {
+      ctx.shadowColor = `rgba(${r}, ${g}, ${b}, 0.85)`;
+      ctx.shadowBlur = 12 * (opts.glow ?? 1);
+    }
+    ctx.strokeStyle = `rgb(${r}, ${g}, ${b})`;
+    ctx.lineWidth = opts.thickness ?? 3;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(opts.x1, opts.y1);
+    ctx.lineTo(opts.x2, opts.y2);
+    ctx.stroke();
     ctx.restore();
   }
 

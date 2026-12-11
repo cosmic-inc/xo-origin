@@ -1,10 +1,20 @@
 /**
- * PhysicsWorld.ts — Spatial Hash Grid (128px) + AABB & Circle Collision
+ * PhysicsWorld.ts — Spatial Hash Grid (128px) + AABB / Circle / One-Way + 2D Raycasting
  * Achieves O(N) broadphase collision detection even with hundreds of entities.
  */
 
 import type { Entity } from '../core/Entity';
 import type { EventBus } from '../core/EventBus';
+
+export interface RaycastHit {
+  hit: boolean;
+  entity: Entity | null;
+  x: number;
+  y: number;
+  nx: number;
+  ny: number;
+  distance: number;
+}
 
 export class PhysicsWorld {
   public gravity = 1150;
@@ -38,12 +48,12 @@ export class PhysicsWorld {
       }
 
       body.vy += this.gravity * body.gravityScale * dt;
-      body.vy = Math.min(body.vy, 1100); // Terminal velocity prevents tunneling
+      body.vy = Math.min(body.vy, 1100);
+      body.vx *= body.airDrag;
 
       ent.x += body.vx * dt;
       ent.y += body.vy * dt;
 
-      // Reset grounded before collision pass
       body.grounded = false;
     }
 
@@ -92,6 +102,70 @@ export class PhysicsWorld {
     }
   }
 
+  /**
+   * 2D Raycast against active physical entities (Slab AABB intersection).
+   */
+  public raycast(
+    entities: Entity[],
+    ox: number,
+    oy: number,
+    dx: number,
+    dy: number,
+    maxDistance = 1000,
+    ignoreTag?: string
+  ): RaycastHit {
+    const len = Math.hypot(dx, dy) || 1;
+    const ndx = dx / len;
+    const ndy = dy / len;
+
+    let closest: RaycastHit = {
+      hit: false,
+      entity: null,
+      x: ox + ndx * maxDistance,
+      y: oy + ndy * maxDistance,
+      nx: 0,
+      ny: 0,
+      distance: maxDistance,
+    };
+
+    for (const ent of entities) {
+      if (!ent.active || !ent.body || ent.body.isTrigger) continue;
+      if (ignoreTag && ent.tag === ignoreTag) continue;
+
+      const invDx = ndx !== 0 ? 1 / ndx : 1e9;
+      const invDy = ndy !== 0 ? 1 / ndy : 1e9;
+
+      const t1 = (ent.x - ox) * invDx;
+      const t2 = (ent.x + ent.width - ox) * invDx;
+      const t3 = (ent.y - oy) * invDy;
+      const t4 = (ent.y + ent.height - oy) * invDy;
+
+      const tminX = Math.min(t1, t2);
+      const tmaxX = Math.max(t1, t2);
+      const tminY = Math.min(t3, t4);
+      const tmaxY = Math.max(t3, t4);
+
+      const tEnter = Math.max(tminX, tminY);
+      const tExit = Math.min(tmaxX, tmaxY);
+
+      if (tExit >= Math.max(0, tEnter) && tEnter >= 0 && tEnter < closest.distance) {
+        const hitNx = tminX > tminY ? (ndx > 0 ? -1 : 1) : 0;
+        const hitNy = tminY >= tminX ? (ndy > 0 ? -1 : 1) : 0;
+        closest = {
+          hit: true,
+          entity: ent,
+          x: ox + ndx * tEnter,
+          y: oy + ndy * tEnter,
+          nx: hitNx,
+          ny: hitNy,
+          distance: tEnter,
+        };
+      }
+    }
+
+    return closest;
+  }
+
   private resolvePair(a: Entity, b: Entity): void {
     const ba = a.body!;
     const bb = b.body!;
@@ -136,6 +210,16 @@ export class PhysicsWorld {
     const overlapY = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
     if (overlapX <= 0 || overlapY <= 0) return;
 
+    // One-way platform check: only resolve when dynamic entity falls onto top edge
+    if (bb.oneWay && !ba.isStatic) {
+      const prevBottom = a.prevY + a.height;
+      if (ba.vy < 0 || prevBottom > b.y + 8) return;
+    }
+    if (ba.oneWay && !bb.isStatic) {
+      const prevBottom = b.prevY + b.height;
+      if (bb.vy < 0 || prevBottom > a.y + 8) return;
+    }
+
     this.notifyCollision(a, b);
     if (ba.isTrigger || bb.isTrigger) return;
 
@@ -144,7 +228,7 @@ export class PhysicsWorld {
     const bcx = b.x + b.width * 0.5;
     const bcy = b.y + b.height * 0.5;
 
-    if (overlapX < overlapY) {
+    if (overlapX < overlapY && !ba.oneWay && !bb.oneWay) {
       const sign = acx < bcx ? -1 : 1;
       this.separateAxis(a, b, sign * overlapX, 0);
     } else {
@@ -170,6 +254,7 @@ export class PhysicsWorld {
       if (dy < 0) {
         ba.grounded = true;
         ba.vy = ba.bounce > 0 ? -ba.vy * ba.bounce : 0;
+        ba.vx *= ba.friction;
       } else if (dy > 0) {
         ba.vy = Math.max(0, ba.vy);
       }
@@ -182,6 +267,7 @@ export class PhysicsWorld {
       if (dy > 0) {
         bb.grounded = true;
         bb.vy = bb.bounce > 0 ? -bb.vy * bb.bounce : 0;
+        bb.vx *= bb.friction;
       } else if (dy < 0) {
         bb.vy = Math.max(0, bb.vy);
       }

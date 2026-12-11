@@ -3,6 +3,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react';
+import { XOAgentBridge } from '../../ai/XOAgentBridge';
 import { createBlankCanvasDemo } from '../../demos/BlankCanvasDemo';
 import { createMountainPlatformerDemo } from '../../demos/MountainPlatformerDemo';
 import { createNeonWormsDemo } from '../../demos/NeonWormsDemo';
@@ -59,6 +60,8 @@ export function LiveViewport({
 
     const engine = new Engine(canvas, container);
     engineRef.current = engine;
+    const mcpBridge = new XOAgentBridge(engine);
+    mcpBridge.mountGlobal();
     onEngineReady(engine);
 
     let score = 0;
@@ -137,6 +140,7 @@ export function LiveViewport({
       offMode();
       offErr();
       container.removeEventListener('pointerdown', unlockAudio);
+      mcpBridge.unmountGlobal();
       engine.destroy();
       engineRef.current = null;
     };

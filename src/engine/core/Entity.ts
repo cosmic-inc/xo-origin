@@ -3,6 +3,7 @@
  * Tracks prevX/prevY for fixed-timestep render interpolation.
  */
 
+import type { SpriteAnimator } from '../graphics/SpriteAnimator';
 import type { RigidBody2D } from '../physics/RigidBody2D';
 
 export interface Entity {
@@ -23,6 +24,7 @@ export interface Entity {
   visible: boolean;
   active: boolean;
   textureId: string | null;
+  animator?: SpriteAnimator;
   tint: [number, number, number, number];
   glow: number;
   body?: RigidBody2D;
@@ -60,6 +62,7 @@ export function createEntity(partial: Partial<Entity> & { x: number; y: number }
     visible: partial.visible ?? true,
     active: partial.active ?? true,
     textureId: partial.textureId ?? null,
+    animator: partial.animator,
     tint: partial.tint ?? [1, 1, 1, 1],
     glow: partial.glow ?? 0,
     body: partial.body,

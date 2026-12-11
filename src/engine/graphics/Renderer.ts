@@ -5,7 +5,7 @@
 
 import type { GraphicsConfig } from '../hardware/HardwareProfiler';
 import type { Camera2D } from './Camera2D';
-import type { TextureAtlas, ManagedTexture } from './TextureAtlas';
+import type { ManagedTexture, TextureAtlas } from './TextureAtlas';
 
 export interface PointLight2D {
   /** Screen UV 0..1 (or world coordinates if worldSpace = true) */
@@ -25,6 +25,8 @@ export interface SpriteDrawOptions {
   w: number;
   h: number;
   textureId?: string | null;
+  /** Optional UV sub-rectangle [u0, v0, u1, v1] for Sprite-Sheet Animations */
+  uv?: [number, number, number, number];
   rotation?: number;
   r?: number;
   g?: number;
@@ -33,6 +35,20 @@ export interface SpriteDrawOptions {
   glow?: number;
   flipX?: boolean;
   /** Render in screen space instead of camera world space */
+  screenSpace?: boolean;
+}
+
+export interface LineDrawOptions {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  thickness?: number;
+  r?: number;
+  g?: number;
+  b?: number;
+  a?: number;
+  glow?: number;
   screenSpace?: boolean;
 }
 
@@ -59,6 +75,7 @@ export interface Renderer {
   beginFrame(clearR?: number, clearG?: number, clearB?: number): void;
   addLight(light: PointLight2D): void;
   drawSprite(opts: SpriteDrawOptions): void;
+  drawLine(opts: LineDrawOptions): void;
   drawCircle(x: number, y: number, radius: number, r: number, g: number, b: number, a?: number, glow?: number): void;
   drawText(opts: TextDrawOptions): void;
   endFrame(): void;

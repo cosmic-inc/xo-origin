@@ -1,5 +1,5 @@
 /**
- * RigidBody2D.ts — Velocity, Gravity, Friction, Bounce & Platformer Feel Helpers
+ * RigidBody2D.ts — Velocity, Gravity, Friction, Bounce, One-Way & Platformer Feel Helpers
  */
 
 export type ColliderShape = 'aabb' | 'circle';
@@ -9,9 +9,11 @@ export interface RigidBodyConfig {
   vy?: number;
   gravityScale?: number;
   friction?: number;
+  airDrag?: number;
   bounce?: number;
   isStatic?: boolean;
   isTrigger?: boolean;
+  oneWay?: boolean;
   shape?: ColliderShape;
   radius?: number;
 }
@@ -21,9 +23,11 @@ export class RigidBody2D {
   public vy = 0;
   public gravityScale = 1.0;
   public friction = 0.86;
+  public airDrag = 0.995;
   public bounce = 0.0;
   public isStatic = false;
   public isTrigger = false;
+  public oneWay = false;
   public shape: ColliderShape = 'aabb';
   public radius = 20;
 
@@ -39,9 +43,11 @@ export class RigidBody2D {
     this.vy = cfg.vy ?? 0;
     this.gravityScale = cfg.gravityScale ?? 1.0;
     this.friction = cfg.friction ?? 0.86;
+    this.airDrag = cfg.airDrag ?? 0.995;
     this.bounce = cfg.bounce ?? 0.0;
     this.isStatic = cfg.isStatic ?? false;
     this.isTrigger = cfg.isTrigger ?? false;
+    this.oneWay = cfg.oneWay ?? false;
     this.shape = cfg.shape ?? 'aabb';
     this.radius = cfg.radius ?? 20;
   }

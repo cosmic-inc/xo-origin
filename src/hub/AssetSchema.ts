@@ -53,6 +53,6 @@ export const DEFAULT_STUDIO_SETTINGS: StudioSettings = {
   geminiApiKey: '',
   customEndpointUrl: '',
   customApiKey: '',
-  githubHubRepo: 'cosmic-inc/xo-origin',
+  githubHubRepo: 'cosmic-inc/xo-origin-hub',
   githubPat: '',
 };

@@ -149,4 +149,28 @@ export class ProceduralSFX {
       gain: 0.3,
     });
   }
+
+  public playStep(): void {
+    this.playSynth({
+      name: 'step',
+      wave: 'sine',
+      startFreq: 110,
+      endFreq: 55,
+      duration: 0.06,
+      gain: 0.14,
+      noise: 0.35,
+      filterFreq: 500,
+    });
+  }
+
+  public playPortal(): void {
+    this.playSynth({
+      name: 'portal',
+      wave: 'sine',
+      startFreq: 280,
+      endFreq: 1240,
+      duration: 0.55,
+      gain: 0.25,
+    });
+  }
 }
