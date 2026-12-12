@@ -1,14 +1,14 @@
 /**
  * /core/workspace/SplitIdeWorkspace.tsx — Mobile-First 50/50 Split-Screen Direct-Coding IDE
- * - ZERO in-app AI chatbots or prompt sidebars — 100% direct code creation.
- * - Portrait: 50% top Live Game Preview / 50% bottom Direct-Coding Editor.
- * - Landscape/Wide: 50% left Live Game Preview / 50% right Direct-Coding Editor.
- * - Smooth draggable divider + Compact Bottom Action Bar (Run/Stop, Tools, Add Asset, GitHub Push).
+ * - Supports HTML5 Full Document Iframe Sandbox (`<!DOCTYPE html>`) + Pure JS Engine API + Rust/C++ Wasm
+ * - CodeMirror 6 editor with HTML/JS/Rust/C++ highlighting, Paste/Clear/Copy, and error markers
+ * - Fullscreen Preview toggle + Touch/Scroll lock + Collapsible Telemetry Pill
  */
 
 import { GripHorizontal, GripVertical } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { assetVault } from '../assets/AssetVault';
+import { buildSandboxedHtmlSrcDoc, isHtmlDocument } from '../languages/HtmlDocumentDetector';
 import type { EngineLanguage } from '../languages/LanguageTypes';
 import { STARTER_CODE_BY_LANGUAGE } from '../languages/StarterTemplates';
 import { EngineRuntime } from '../runtime/EngineRuntime';
@@ -49,6 +49,7 @@ export function SplitIdeWorkspace() {
   const [isLandscape, setIsLandscape] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 820 : true
   );
+  const [fullscreen, setFullscreen] = useState(false);
 
   const previewContainerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -58,6 +59,8 @@ export function SplitIdeWorkspace() {
   const draggingRef = useRef(false);
 
   const [runtimeInstance, setRuntimeInstance] = useState<EngineRuntime | null>(null);
+  const [iframeSrcDoc, setIframeSrcDoc] = useState<string | null>(null);
+  const [iframeRunId, setIframeRunId] = useState(0);
   const [running, setRunning] = useState(false);
   const [paused, setPaused] = useState(false);
   const [logs, setLogs] = useState<RuntimeLogEntry[]>([]);
@@ -96,8 +99,67 @@ export function SplitIdeWorkspace() {
 
   useEffect(() => {
     const onResize = () => setIsLandscape(window.innerWidth >= 820);
+    const onFsChange = () => {
+      if (!document.fullscreenElement) setFullscreen(false);
+    };
     window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => {
+      window.removeEventListener('resize', onResize);
+      document.removeEventListener('fullscreenchange', onFsChange);
+    };
+  }, []);
+
+  // Listen to Sandboxed HTML5 Iframe Bridge messages (errors, console logs, FPS)
+  useEffect(() => {
+    const onMessage = (ev: MessageEvent) => {
+      const data = ev.data as {
+        __xoIframeBridge?: boolean;
+        type?: 'error' | 'log' | 'telemetry';
+        payload?: {
+          message?: string;
+          line?: number;
+          column?: number;
+          level?: 'info' | 'warn' | 'error';
+          fps?: number;
+          frameTimeMs?: number;
+        };
+      } | null;
+
+      if (!data || !data.__xoIframeBridge || !data.payload) return;
+
+      if (data.type === 'telemetry') {
+        setTelemetry((prev) => ({
+          ...prev,
+          fps: data.payload?.fps ?? prev.fps,
+          frameTimeMs: data.payload?.frameTimeMs ?? prev.frameTimeMs,
+        }));
+      } else if (data.type === 'error') {
+        const entry: RuntimeLogEntry = {
+          level: 'error',
+          source: 'HTML5 Sandbox',
+          message: data.payload.message ?? 'Runtime error',
+          line: data.payload.line,
+          column: data.payload.column,
+          timestamp: Date.now(),
+        };
+        setActiveError(entry);
+        setLogs((prev) => [entry, ...prev].slice(0, 100));
+      } else if (data.type === 'log') {
+        const lvl = data.payload.level ?? 'info';
+        const entry: RuntimeLogEntry = {
+          level: lvl,
+          source: 'HTML5 Console',
+          message: data.payload.message ?? '',
+          timestamp: Date.now(),
+        };
+        if (lvl === 'error') setActiveError(entry);
+        setLogs((prev) => [entry, ...prev].slice(0, 100));
+      }
+    };
+
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
   }, []);
 
   // Boot EngineRuntime cleanly (WebGPU primary -> WebGL2 fallback)
@@ -121,7 +183,9 @@ export function SplitIdeWorkspace() {
       runtimeRef.current = rt;
       setRuntimeInstance(rt);
 
-      unsubTelemetry = rt.events.on('runtime:telemetry', setTelemetry);
+      unsubTelemetry = rt.events.on('runtime:telemetry', (t) => {
+        setTelemetry(t);
+      });
       unsubLog = rt.events.on('runtime:log', (entry) => {
         setLogs((prev) => [entry, ...prev].slice(0, 100));
       });
@@ -139,7 +203,14 @@ export function SplitIdeWorkspace() {
       });
       ro.observe(container);
 
-      await rt.runCode(project.language, project.codeByLanguage[project.language]);
+      const initialCode = project.codeByLanguage[project.language];
+      if (project.language === 'html-js' && isHtmlDocument(initialCode)) {
+        setIframeSrcDoc(buildSandboxedHtmlSrcDoc(initialCode));
+        setIframeRunId((n) => n + 1);
+        setRunning(true);
+      } else {
+        await rt.runCode(project.language, initialCode);
+      }
     });
 
     return () => {
@@ -153,6 +224,14 @@ export function SplitIdeWorkspace() {
       runtimeRef.current = null;
     };
   }, []);
+
+  // Re-attach ResizeObserver cleanly whenever canvas mounts back from iframe mode
+  useEffect(() => {
+    if (iframeSrcDoc === null && runtimeRef.current && previewContainerRef.current) {
+      const rect = previewContainerRef.current.getBoundingClientRect();
+      runtimeRef.current.resize(rect.width, rect.height);
+    }
+  }, [iframeSrcDoc, fullscreen, splitPercent, isLandscape]);
 
   // Draggable Split Divider
   useEffect(() => {
@@ -175,18 +254,41 @@ export function SplitIdeWorkspace() {
     };
   }, [isLandscape]);
 
-  const executeActiveCode = async (lang = project.language, code = project.codeByLanguage[project.language]) => {
+  const executeActiveCode = async (
+    lang = project.language,
+    code = project.codeByLanguage[project.language]
+  ) => {
     const rt = runtimeRef.current;
-    if (!rt) return;
     setActiveError(null);
+
+    if (lang === 'html-js' && isHtmlDocument(code)) {
+      rt?.stop();
+      setIframeSrcDoc(buildSandboxedHtmlSrcDoc(code));
+      setIframeRunId((n) => n + 1);
+      setRunning(true);
+      setPaused(false);
+      const entry: RuntimeLogEntry = {
+        level: 'info',
+        source: 'HTML5 Sandbox',
+        message: 'Loaded full HTML5 document in sandboxed iframe.',
+        timestamp: Date.now(),
+      };
+      setLogs((prev) => [entry, ...prev].slice(0, 100));
+      return;
+    }
+
+    setIframeSrcDoc(null);
+    if (!rt) return;
     await rt.runCode(lang, code);
   };
 
   const handleToggleRun = () => {
-    const rt = runtimeRef.current;
-    if (!rt) return;
     if (running) {
-      rt.stop();
+      runtimeRef.current?.stop();
+      if (iframeSrcDoc !== null) {
+        setIframeSrcDoc(null);
+      }
+      setRunning(false);
     } else {
       void executeActiveCode();
     }
@@ -213,20 +315,33 @@ export function SplitIdeWorkspace() {
     }));
   };
 
+  const handleToggleFullscreen = () => {
+    setFullscreen((prev) => {
+      const next = !prev;
+      const el = previewContainerRef.current;
+      if (next && el && typeof el.requestFullscreen === 'function') {
+        void el.requestFullscreen().catch(() => {});
+      } else if (!next && typeof document !== 'undefined' && document.fullscreenElement) {
+        void document.exitFullscreen().catch(() => {});
+      }
+      return next;
+    });
+  };
+
   const errorCount = logs.filter((l) => l.level === 'error').length;
 
   return (
-    <div className="w-full h-full bg-black text-white flex flex-col overflow-hidden">
+    <div className="w-full h-full bg-black text-white flex flex-col overflow-hidden overscroll-none">
       {/* Compact Top Brand Strip */}
       <header className="shrink-0 h-10 px-3 border-b border-white/10 bg-[#05060A] flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
-          <img src="./default-assets/xo-logo.svg" alt="XO Origin" className="w-6 h-6 rounded-lg" />
+          <img src="./default-assets/xo-logo.svg" alt="XO Origin" className="w-6 h-6 rounded-lg shrink-0" />
           <input
             type="text"
             value={project.name}
             onChange={(e) => setProject((p) => ({ ...p, name: e.target.value, updatedAt: Date.now() }))}
             aria-label="Project Name"
-            className="bg-transparent text-xs sm:text-sm font-bold text-white outline-none border-b border-transparent focus:border-cyan-400 truncate max-w-[180px] sm:max-w-xs"
+            className="bg-transparent text-xs sm:text-sm font-bold text-white outline-none border-b border-transparent focus:border-cyan-400 truncate max-w-[160px] sm:max-w-xs"
           />
           {project.githubRepo && (
             <span className="hidden sm:inline text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-400/30">
@@ -235,10 +350,10 @@ export function SplitIdeWorkspace() {
           )}
         </div>
 
-        <div className="text-[10px] font-mono text-slate-400 flex items-center gap-2">
+        <div className="text-[10px] font-mono text-slate-400 flex items-center gap-2 shrink-0">
           <span className="hidden sm:inline">6-Core Direct IDE</span>
           <span className="px-2 py-0.5 rounded-full bg-cyan-400/15 text-cyan-300 font-bold uppercase">
-            {telemetry.backend}
+            {iframeSrcDoc !== null ? 'HTML5' : telemetry.backend}
           </span>
         </div>
       </header>
@@ -257,8 +372,12 @@ export function SplitIdeWorkspace() {
             runtime={runtimeInstance}
             containerRef={previewContainerRef}
             canvasRef={canvasRef}
+            iframeSrcDoc={iframeSrcDoc}
+            iframeRunId={iframeRunId}
             telemetry={telemetry}
             paused={paused}
+            fullscreen={fullscreen}
+            onToggleFullscreen={handleToggleFullscreen}
             onTogglePause={() => runtimeRef.current?.setPaused(!paused)}
             onHotReload={() => void executeActiveCode()}
           />
@@ -282,7 +401,7 @@ export function SplitIdeWorkspace() {
           )}
         </div>
 
-        {/* 50% Direct-Coding Editor */}
+        {/* 50% Direct-Coding Editor (CodeMirror 6) */}
         <div className="flex-1 min-w-0 min-h-0 overflow-hidden">
           <CodeEditorPane
             ref={editorRef}
@@ -296,7 +415,7 @@ export function SplitIdeWorkspace() {
         </div>
       </div>
 
-      {/* Compact Bottom Action Bar */}
+      {/* Compact Mobile-Safe Bottom Action Bar */}
       <BottomActionBar
         running={running}
         errorCount={errorCount}

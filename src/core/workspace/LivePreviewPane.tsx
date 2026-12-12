@@ -1,21 +1,26 @@
 /**
- * /core/workspace/LivePreviewPane.tsx — 50% Live Game Preview Panel
- * - WebGPU Primary + WebGL2 Fallback Canvas
- * - Live FPS, Frame Time (ms), Draw Calls, Quads & Memory HUD
- * - Play / Pause / Hot Reload buttons + Optional Code-Configured Virtual Touch Controls
+ * /core/workspace/LivePreviewPane.tsx — Live Game Preview Panel
+ * - Supports BOTH WebGPU/WebGL2 Engine Canvas AND Full HTML5 <iframe srcdoc> mode
+ * - Strict `touch-action: none` & `overscroll-behavior: none` so mobile steering never scrolls page
+ * - Fullscreen toggle button for 100% full-screen touch/gamepad testing
+ * - Ultra-compact collapsible telemetry pill so in-game HUD stays unobstructed
  */
 
-import { Pause, Play, RotateCcw } from 'lucide-react';
+import { Maximize2, Minimize2, Pause, Play, RotateCcw } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import type { RuntimeTelemetry } from '../runtime/EventBus';
 import type { EngineRuntime } from '../runtime/EngineRuntime';
+import type { RuntimeTelemetry } from '../runtime/EventBus';
 
 interface LivePreviewPaneProps {
   runtime: EngineRuntime | null;
   containerRef: React.RefObject<HTMLDivElement>;
   canvasRef: React.RefObject<HTMLCanvasElement>;
+  iframeSrcDoc: string | null;
+  iframeRunId: number;
   telemetry: RuntimeTelemetry;
   paused: boolean;
+  fullscreen: boolean;
+  onToggleFullscreen: () => void;
   onTogglePause: () => void;
   onHotReload: () => void;
 }
@@ -24,11 +29,16 @@ export function LivePreviewPane({
   runtime,
   containerRef,
   canvasRef,
+  iframeSrcDoc,
+  iframeRunId,
   telemetry,
   paused,
+  fullscreen,
+  onToggleFullscreen,
   onTogglePause,
   onHotReload,
 }: LivePreviewPaneProps) {
+  const [hudExpanded, setHudExpanded] = useState(false);
   const [touchOverlay, setTouchOverlay] = useState(false);
   const [joyState, setJoyState] = useState({
     active: false,
@@ -42,6 +52,10 @@ export function LivePreviewPane({
   const rafRef = useRef<number>(0);
 
   useEffect(() => {
+    if (iframeSrcDoc !== null) {
+      setTouchOverlay(false);
+      return;
+    }
     const sync = () => {
       if (runtime) {
         const show = runtime.input.shouldRenderTouchOverlay;
@@ -63,44 +77,83 @@ export function LivePreviewPane({
     };
     rafRef.current = requestAnimationFrame(sync);
     return () => cancelAnimationFrame(rafRef.current);
-  }, [runtime]);
+  }, [runtime, iframeSrcDoc]);
+
+  const backendBadge = iframeSrcDoc !== null ? 'HTML5' : telemetry.backend.toUpperCase();
 
   return (
     <div
       ref={containerRef}
       onPointerDown={() => runtime?.audio.unlock()}
-      className="relative w-full h-full bg-black overflow-hidden select-none touch-none"
+      className={`${
+        fullscreen ? 'fixed inset-0 z-50 w-screen h-screen' : 'relative w-full h-full'
+      } bg-black overflow-hidden select-none touch-none overscroll-none`}
+      style={{ touchAction: 'none', overscrollBehavior: 'none' }}
     >
-      <canvas ref={canvasRef} tabIndex={0} className="block w-full h-full outline-none" />
+      {/* Mode A: Complete HTML5 Document Sandbox Iframe */}
+      {iframeSrcDoc !== null && (
+        <iframe
+          key={iframeRunId}
+          title="XO Origin HTML5 Game Preview"
+          srcDoc={iframeSrcDoc}
+          sandbox="allow-scripts allow-pointer-lock allow-modals"
+          allow="autoplay; fullscreen; gamepad"
+          className="block w-full h-full border-0 bg-black touch-none"
+        />
+      )}
 
-      {/* Top-Left Live Profiler HUD */}
-      <div className="pointer-events-none absolute top-2 left-2 z-10 flex flex-wrap items-center gap-1.5">
-        <div className="xo-glass px-2.5 py-1 rounded-full text-[10px] font-mono text-slate-200 flex items-center gap-1.5">
-          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]" />
-          <span className="font-bold text-white">{telemetry.fps} FPS</span>
-          <span className="text-white/25">|</span>
-          <span>{telemetry.frameTimeMs}ms</span>
-          <span className="text-white/25">|</span>
-          <span>{telemetry.drawCalls} DC</span>
-          <span className="text-white/25 hidden sm:inline">|</span>
-          <span className="hidden sm:inline">{telemetry.quadCount} Q</span>
-          <span className="text-white/25 hidden sm:inline">|</span>
-          <span className="hidden sm:inline">{telemetry.memoryMB}MB</span>
-          <span className="text-white/25">|</span>
-          <span className="uppercase text-cyan-300 font-bold">{telemetry.backend}</span>
-        </div>
-      </div>
+      {/* Mode B: Native 6-Core WebGPU / WebGL2 Canvas (kept mounted to preserve GPU context) */}
+      <canvas
+        ref={canvasRef}
+        tabIndex={0}
+        className={
+          iframeSrcDoc !== null
+            ? 'hidden'
+            : 'block w-full h-full outline-none touch-none'
+        }
+        style={{ touchAction: 'none' }}
+      />
 
-      {/* Top-Right Play / Pause / Hot Reload */}
-      <div className="absolute top-2 right-2 z-10 flex items-center gap-1.5">
-        <button
-          type="button"
-          title={paused ? 'Resume' : 'Pause'}
-          onClick={onTogglePause}
-          className="xo-focusable xo-glass p-2 rounded-full text-white hover:text-[#00F0FF] cursor-pointer"
-        >
-          {paused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
-        </button>
+      {/* Top-Left Ultra-Compact Collapsible Telemetry Pill */}
+      <button
+        type="button"
+        onClick={() => setHudExpanded((v) => !v)}
+        title="Toggle Telemetry Details"
+        className="xo-focusable absolute top-2 left-2 z-20 xo-glass px-2.5 py-1 rounded-full text-[10px] font-mono text-slate-200 flex items-center gap-1.5 cursor-pointer"
+      >
+        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_#34d399]" />
+        <span className="font-bold text-white">{telemetry.fps} FPS</span>
+        {hudExpanded && (
+          <>
+            <span className="text-white/25">|</span>
+            <span>{telemetry.frameTimeMs}ms</span>
+            {iframeSrcDoc === null && (
+              <>
+                <span className="text-white/25">|</span>
+                <span>{telemetry.drawCalls} DC</span>
+                <span className="text-white/25">|</span>
+                <span>{telemetry.quadCount} Q</span>
+                <span className="text-white/25">|</span>
+                <span>{telemetry.memoryMB}MB</span>
+              </>
+            )}
+          </>
+        )}
+        <span className="text-cyan-300 font-bold">{backendBadge}</span>
+      </button>
+
+      {/* Top-Right Pause / Hot Reload / Fullscreen */}
+      <div className="absolute top-2 right-2 z-20 flex items-center gap-1.5">
+        {iframeSrcDoc === null && (
+          <button
+            type="button"
+            title={paused ? 'Resume' : 'Pause'}
+            onClick={onTogglePause}
+            className="xo-focusable xo-glass p-2 rounded-full text-white hover:text-[#00F0FF] cursor-pointer"
+          >
+            {paused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
+          </button>
+        )}
         <button
           type="button"
           title="Hot Reload"
@@ -109,10 +162,27 @@ export function LivePreviewPane({
         >
           <RotateCcw className="w-3.5 h-3.5" />
         </button>
+        <button
+          type="button"
+          title={fullscreen ? 'Exit Fullscreen' : 'Fullscreen Preview'}
+          onClick={onToggleFullscreen}
+          className={`xo-focusable xo-glass px-2.5 py-2 rounded-full flex items-center gap-1 text-[11px] font-bold cursor-pointer ${
+            fullscreen ? 'border-cyan-400/60 text-cyan-300' : 'text-white hover:text-[#00F0FF]'
+          }`}
+        >
+          {fullscreen ? (
+            <>
+              <Minimize2 className="w-3.5 h-3.5" />
+              <span>Exit</span>
+            </>
+          ) : (
+            <Maximize2 className="w-3.5 h-3.5" />
+          )}
+        </button>
       </div>
 
-      {/* Optional Code-Configured Virtual Touch Controls (Auto-hidden on Keyboard/TV D-Pad) */}
-      {touchOverlay && (
+      {/* Optional Code-Configured Virtual Touch Controls (Canvas Mode Only) */}
+      {touchOverlay && iframeSrcDoc === null && (
         <div className="pointer-events-none absolute inset-0 z-10">
           {joyState.active && (
             <>

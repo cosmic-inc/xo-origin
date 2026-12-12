@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { AudioSynthBank } from '../src/core/assets/AudioSynthBank';
 import { AssetVault } from '../src/core/assets/AssetVault';
 import { STARTER_CODE_ASSETS } from '../src/core/assets/StarterAssets';
+import { buildSandboxedHtmlSrcDoc, isHtmlDocument } from '../src/core/languages/HtmlDocumentDetector';
 import { JSSandboxRunner } from '../src/core/languages/JSSandboxRunner';
 import { SUPPORTED_LANGUAGES } from '../src/core/languages/LanguageTypes';
 import { CmdOpcode, SharedMemoryBridge } from '../src/core/languages/SharedMemoryBridge';
@@ -48,6 +49,26 @@ describe('Core 3 (Code Assets) & Core 4 (3 Languages + Zero-Copy Wasm ABI)', () 
     expect(bridge.cmdCount).toBe(1);
     expect(bridge.cmdView[0]).toBe(CmdOpcode.DRAW_SDF_CIRCLE);
     expect(bridge.cmdView[1]).toBe(100);
+  });
+
+  it('HtmlDocumentDetector routes full HTML5 games to iframe srcdoc and keeps pure JS in Sandbox', () => {
+    const fullHtml = `<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="UTF-8"><title>Test</title></head>
+<body><canvas id="c"></canvas><script>console.log('hi');</script></body>
+</html>`;
+
+    expect(isHtmlDocument(fullHtml)).toBe(true);
+    expect(isHtmlDocument('<canvas id="g"></canvas>')).toBe(true);
+    expect(isHtmlDocument('<style>body{margin:0}</style>')).toBe(true);
+    expect(isHtmlDocument(STARTER_CODE_BY_LANGUAGE['html-js'])).toBe(false);
+
+    const srcDoc = buildSandboxedHtmlSrcDoc(fullHtml);
+    expect(srcDoc).toContain('lang="en"');
+    expect(srcDoc).toContain('charset="UTF-8"');
+    expect(srcDoc).not.toContain('300">');
+    expect(srcDoc).toContain('__xoIframeBridge');
+    expect(srcDoc).toContain('touch-action:none!important');
   });
 
   it('JSSandboxRunner compiles starter HTML/JS code safely with loop protection', () => {
