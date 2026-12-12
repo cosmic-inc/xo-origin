@@ -19,8 +19,13 @@ export interface AssetRecord {
   glow?: number;
 }
 
-export type ProjectTemplate = 'mountain-platformer' | 'neon-worms' | 'blank-canvas';
-export type ProjectLanguage = 'ts-webgl2' | 'rust-wasm';
+export type ProjectTemplate =
+  | 'mountain-platformer'
+  | 'neon-worms'
+  | 'space-shooter'
+  | 'blank-canvas';
+
+export type ProjectLanguage = 'ts-webgl2' | 'js-webgl2' | 'html5-canvas' | 'rust-wasm';
 
 export interface ProjectRecord {
   id: string;
@@ -29,6 +34,7 @@ export interface ProjectRecord {
   template: ProjectTemplate;
   code: string;
   assets: AssetRecord[];
+  githubRepo?: string;
   updatedAt: number;
   createdAt: number;
 }
@@ -41,7 +47,7 @@ export interface StudioSettings {
   geminiApiKey: string;
   customEndpointUrl: string;
   customApiKey: string;
-  githubHubRepo: string; // e.g. "cosmic-inc/xo-origin-hub"
+  githubHubRepo: string;
   githubPat: string;
 }
 

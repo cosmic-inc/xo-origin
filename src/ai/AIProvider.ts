@@ -1,12 +1,12 @@
 /**
- * AIProvider.ts — Pluggable AI Studio Adapter
+ * AIProvider.ts — Pluggable AI Studio Adapter + Clarifying Game Architect Wizard
  * Supports:
- * 1. Gemini API (via user API key in Profile Settings)
+ * 1. Gemini API
  * 2. Custom / Anti-Gravity Endpoint
- * 3. 100% Offline Smart Local Fallback (works immediately with zero API keys!)
+ * 3. 100% Offline Smart Local Fallback
  */
 
-import type { StudioSettings } from '../hub/AssetSchema';
+import type { ProjectLanguage, ProjectTemplate, StudioSettings } from '../hub/AssetSchema';
 
 export interface AIActionPlan {
   reply: string;
@@ -15,13 +15,86 @@ export interface AIActionPlan {
     | { type: 'spawn_prefab'; prompt: string; count: number }
     | { type: 'glow_player'; color: [number, number, number]; intensity: number }
     | { type: 'add_sfx'; prompt: string }
-    | { type: 'switch_mode'; template: 'mountain-platformer' | 'neon-worms' }
+    | { type: 'switch_mode'; template: ProjectTemplate }
     | { type: 'set_gravity'; gravity: number }
     | { type: 'set_ambient'; rgb: [number, number, number] }
   >;
 }
 
+export interface ArchitectQuestion {
+  id: 'template' | 'atmosphere' | 'language';
+  question: string;
+  options: Array<{ value: string; label: string }>;
+}
+
+export interface ArchitectAnswers {
+  template: ProjectTemplate;
+  atmosphere: 'sunset-mountains' | 'neon-cyber' | 'dark-forest' | 'deep-space';
+  language: ProjectLanguage;
+}
+
 export class AIProvider {
+  public generateClarifyingQuestions(idea: string): {
+    summary: string;
+    defaults: ArchitectAnswers;
+    questions: ArchitectQuestion[];
+  } {
+    const p = idea.toLowerCase();
+    let defaultTemplate: ProjectTemplate = 'mountain-platformer';
+    let defaultAtmosphere: ArchitectAnswers['atmosphere'] = 'sunset-mountains';
+
+    if (p.includes('space') || p.includes('shoot') || p.includes('galaxy') || p.includes('laser')) {
+      defaultTemplate = 'space-shooter';
+      defaultAtmosphere = 'deep-space';
+    } else if (p.includes('worm') || p.includes('snake') || p.includes('arena')) {
+      defaultTemplate = 'neon-worms';
+      defaultAtmosphere = 'neon-cyber';
+    } else if (p.includes('forest') || p.includes('horror') || p.includes('ninja')) {
+      defaultAtmosphere = 'dark-forest';
+    }
+
+    return {
+      summary: `Before I build "${idea.trim() || 'your game'}", confirm 3 quick choices:`,
+      defaults: {
+        template: defaultTemplate,
+        atmosphere: defaultAtmosphere,
+        language: 'ts-webgl2',
+      },
+      questions: [
+        {
+          id: 'template',
+          question: '1. Core Gameplay Style',
+          options: [
+            { value: 'mountain-platformer', label: '2D Action Platformer (Jump & Bombs)' },
+            { value: 'space-shooter', label: 'Galaxy Space Shooter (Lasers & Waves)' },
+            { value: 'neon-worms', label: 'Neon Worms Arena (Boost & Orbs)' },
+            { value: 'blank-canvas', label: 'Custom Blank Sandbox' },
+          ],
+        },
+        {
+          id: 'atmosphere',
+          question: '2. Visual Parallax & Lighting Theme',
+          options: [
+            { value: 'sunset-mountains', label: 'Sunset Mountains' },
+            { value: 'neon-cyber', label: 'Neon Cyber City' },
+            { value: 'dark-forest', label: 'Dark Pine Forest' },
+            { value: 'deep-space', label: 'Deep Space Nebula' },
+          ],
+        },
+        {
+          id: 'language',
+          question: '3. Scripting & Export Target',
+          options: [
+            { value: 'ts-webgl2', label: 'TypeScript + WebGL2 (Recommended)' },
+            { value: 'js-webgl2', label: 'JavaScript + WebGL2' },
+            { value: 'html5-canvas', label: 'HTML5 Canvas Pure JS' },
+            { value: 'rust-wasm', label: 'Rust + WASM Scaffold' },
+          ],
+        },
+      ],
+    };
+  }
+
   public async interpretCommand(command: string, settings: StudioSettings): Promise<AIActionPlan> {
     if (settings.aiProvider === 'gemini' && settings.geminiApiKey.trim()) {
       const remote = await this.tryGemini(command, settings.geminiApiKey.trim());
@@ -48,7 +121,7 @@ export class AIProvider {
     - {"type":"spawn_prefab","prompt":"bomb"|"dragon"|"crystal"|"slime"|"ninja","count":1..10}
     - {"type":"glow_player","color":[r,g,b],"intensity":0.5..2.0}
     - {"type":"add_sfx","prompt":"string"}
-    - {"type":"switch_mode","template":"mountain-platformer"|"neon-worms"}
+    - {"type":"switch_mode","template":"mountain-platformer"|"neon-worms"|"space-shooter"}
     - {"type":"set_gravity","gravity":200..1800}
     - {"type":"set_ambient","rgb":[r,g,b]}`;
 
@@ -101,9 +174,6 @@ export class AIProvider {
     }
   }
 
-  /**
-   * 100% Offline Smart Local Intent Engine
-   */
   public localSmartFallback(command: string): AIActionPlan {
     const p = command.toLowerCase();
     const actions: AIActionPlan['actions'] = [];
@@ -115,6 +185,9 @@ export class AIProvider {
     if (p.includes('worm')) {
       actions.push({ type: 'switch_mode', template: 'neon-worms' });
       notes.push('Switched scene to Neon Worms Arena');
+    } else if (p.includes('shooter') || p.includes('spaceship')) {
+      actions.push({ type: 'switch_mode', template: 'space-shooter' });
+      notes.push('Switched scene to Neon Galaxy Shooter');
     } else if (p.includes('platformer')) {
       actions.push({ type: 'switch_mode', template: 'mountain-platformer' });
       notes.push('Switched scene to Mountain Platformer');

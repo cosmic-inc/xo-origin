@@ -7,6 +7,7 @@ import { XOAgentBridge } from '../../ai/XOAgentBridge';
 import { createBlankCanvasDemo } from '../../demos/BlankCanvasDemo';
 import { createMountainPlatformerDemo } from '../../demos/MountainPlatformerDemo';
 import { createNeonWormsDemo } from '../../demos/NeonWormsDemo';
+import { createSpaceShooterDemo } from '../../demos/SpaceShooterDemo';
 import { Engine } from '../../engine/core/Engine';
 import type { SandboxError } from '../../engine/core/Sandbox';
 import type { ProjectTemplate } from '../../hub/AssetSchema';
@@ -102,9 +103,11 @@ export function LiveViewport({
     const mod =
       template === 'neon-worms'
         ? createNeonWormsDemo()
-        : template === 'blank-canvas'
-          ? createBlankCanvasDemo()
-          : createMountainPlatformerDemo();
+        : template === 'space-shooter'
+          ? createSpaceShooterDemo()
+          : template === 'blank-canvas'
+            ? createBlankCanvasDemo()
+            : createMountainPlatformerDemo();
 
     void engine.loadModule(mod).then(() => {
       engine.start();

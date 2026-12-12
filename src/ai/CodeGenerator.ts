@@ -1,45 +1,102 @@
 /**
- * CodeGenerator.ts — Generates Clean Standalone Game Scripts & Applies Live Scene Mutations
+ * CodeGenerator.ts — Multi-Language Game Script Generator & Live Scene Mutator
+ * Supports TypeScript + WebGL2, JavaScript + WebGL2, HTML5 Canvas, and Rust + WASM scaffold.
  */
 
 import type { Engine } from '../engine/core/Engine';
-import type { ProjectTemplate } from '../hub/AssetSchema';
+import type { ProjectLanguage, ProjectTemplate } from '../hub/AssetSchema';
 import type { AIActionPlan } from './AIProvider';
 import { SmartAssetImporter } from './SmartAssetImporter';
 import { SoundPromptGen } from './SoundPromptGen';
 
 export class CodeGenerator {
-  public static generateStarterCode(projectName: string, template: ProjectTemplate): string {
-    if (template === 'neon-worms') {
-      return `// XO Origin Script: ${projectName} (Neon Worms Arena)
-import { Engine, createEntity, RigidBody2D } from './engine';
+  public static generateStarterCode(
+    projectName: string,
+    template: ProjectTemplate,
+    language: ProjectLanguage = 'ts-webgl2'
+  ): string {
+    const isJS = language === 'js-webgl2' || language === 'html5-canvas';
+    const sigEngine = isJS ? 'engine' : 'engine: Engine';
+    const sigDt = isJS ? 'dt' : 'dt: number';
+    const importLine = isJS
+      ? `// XO Origin (${language}) Script: ${projectName}\n`
+      : `// XO Origin Script: ${projectName} (${template})\nimport { Engine, createEntity, RigidBody2D } from './engine';\n\n`;
 
-export function createGameModule() {
+    if (template === 'space-shooter') {
+      return `${importLine}export function createGameModule() {
+  let fireCd = 0;
   return {
     id: '${projectName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}',
     name: '${projectName}',
-    async onInit(engine: Engine) {
+    async onInit(${sigEngine}) {
+      engine.parallax.setTheme(engine.renderer, 'deep-space');
+      engine.renderer.ambientLight = [0.55, 0.62, 0.82];
+      engine.physics.gravity = 0;
+
+      engine.scene.add(
+        createEntity({
+          id: 'starfighter',
+          tag: 'player',
+          x: 0,
+          y: 120,
+          width: 56,
+          height: 56,
+          glow: 1.1,
+          tint: [0, 0.94, 1, 1],
+          light: { radius: 0.36, intensity: 1.25, r: 0, g: 0.94, b: 1 },
+          body: new RigidBody2D({ gravityScale: 0, shape: 'circle', radius: 22 }),
+        })
+      );
+    },
+    onUpdate(${sigEngine}, ${sigDt}) {
+      const move = engine.input.getMoveVector();
+      const ship = engine.scene.get('starfighter');
+      if (ship?.body) {
+        ship.body.vx = move.x * 360;
+        ship.body.vy = move.y * 320;
+        fireCd = Math.max(0, fireCd - dt);
+        if (engine.input.isActionPressed('A') && fireCd <= 0) {
+          fireCd = 0.16;
+          engine.sfx.playLaser();
+          engine.particles.emit({ x: ship.x + 28, y: ship.y, count: 6, speedMin: 180, speedMax: 320, angleMin: -1.7, angleMax: -1.4, r: 0, g: 0.94, b: 1, glow: 1.6 });
+        }
+        engine.camera.follow(ship.x * 0.4, ship.y * 0.25, dt);
+      }
+    }
+  };
+}
+`;
+    }
+
+    if (template === 'neon-worms') {
+      return `${importLine}export function createGameModule() {
+  return {
+    id: '${projectName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}',
+    name: '${projectName}',
+    async onInit(${sigEngine}) {
       engine.parallax.setTheme(engine.renderer, 'neon-cyber');
       engine.renderer.ambientLight = [0.42, 0.48, 0.65];
       engine.physics.gravity = 0;
 
-      const head = createEntity({
-        id: 'player_worm',
-        tag: 'player',
-        x: 0,
-        y: 0,
-        width: 40,
-        height: 40,
-        glow: 1.4,
-        light: { radius: 0.35, intensity: 1.2, r: 0, g: 0.94, b: 1 },
-        body: new RigidBody2D({ gravityScale: 0, shape: 'circle', radius: 18 }),
-      });
-      engine.scene.add(head);
+      engine.scene.add(
+        createEntity({
+          id: 'player_worm',
+          tag: 'player',
+          x: 0,
+          y: 0,
+          width: 40,
+          height: 40,
+          glow: 1.4,
+          tint: [0, 0.94, 1, 1],
+          light: { radius: 0.35, intensity: 1.2, r: 0, g: 0.94, b: 1 },
+          body: new RigidBody2D({ gravityScale: 0, shape: 'circle', radius: 18 }),
+        })
+      );
     },
-    onUpdate(engine: Engine, dt: number) {
+    onUpdate(${sigEngine}, ${sigDt}) {
       const move = engine.input.getMoveVector();
       const player = engine.scene.get('player_worm');
-      if (player && player.body) {
+      if (player?.body) {
         const speed = engine.input.isActionPressed('A') ? 380 : 240;
         player.body.vx = move.x * speed;
         player.body.vy = move.y * speed;
@@ -52,31 +109,29 @@ export function createGameModule() {
     }
 
     if (template === 'blank-canvas') {
-      return `// XO Origin Script: ${projectName} (Blank 2D Canvas)
-import { Engine, createEntity, RigidBody2D } from './engine';
-
-export function createGameModule() {
+      return `${importLine}export function createGameModule() {
   return {
     id: '${projectName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}',
     name: '${projectName}',
-    async onInit(engine: Engine) {
+    async onInit(${sigEngine}) {
       engine.parallax.setTheme(engine.renderer, 'deep-space');
       engine.renderer.ambientLight = [0.75, 0.8, 0.95];
       engine.physics.gravity = 980;
 
-      const floor = createEntity({
-        id: 'ground',
-        tag: 'ground',
-        x: -1200,
-        y: 220,
-        width: 2400,
-        height: 80,
-        tint: [0.08, 0.14, 0.24, 1],
-        body: new RigidBody2D({ isStatic: true }),
-      });
-      engine.scene.add(floor);
+      engine.scene.add(
+        createEntity({
+          id: 'ground',
+          tag: 'ground',
+          x: -1200,
+          y: 220,
+          width: 2400,
+          height: 80,
+          tint: [0.08, 0.14, 0.24, 1],
+          body: new RigidBody2D({ isStatic: true }),
+        })
+      );
     },
-    onUpdate(engine: Engine, dt: number) {
+    onUpdate(${sigEngine}, ${sigDt}) {
       const player = engine.scene.getByTag('player')[0];
       if (player) {
         engine.camera.follow(player.x, player.y, dt);
@@ -87,14 +142,11 @@ export function createGameModule() {
 `;
     }
 
-    return `// XO Origin Script: ${projectName} (Mountain Platformer)
-import { Engine, createEntity, RigidBody2D } from './engine';
-
-export function createGameModule() {
+    return `${importLine}export function createGameModule() {
   return {
     id: '${projectName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}',
     name: '${projectName}',
-    async onInit(engine: Engine) {
+    async onInit(${sigEngine}) {
       engine.parallax.setTheme(engine.renderer, 'sunset-mountains');
       engine.renderer.ambientLight = [0.72, 0.74, 0.86];
       engine.physics.gravity = 1150;
@@ -112,21 +164,22 @@ export function createGameModule() {
         })
       );
 
-      const player = createEntity({
-        id: 'hero',
-        tag: 'player',
-        x: 0,
-        y: 80,
-        width: 56,
-        height: 56,
-        glow: 0.85,
-        tint: [0.0, 0.94, 1.0, 1.0],
-        light: { radius: 0.32, intensity: 1.1, r: 0, g: 0.94, b: 1 },
-        body: new RigidBody2D({ gravityScale: 1 }),
-      });
-      engine.scene.add(player);
+      engine.scene.add(
+        createEntity({
+          id: 'hero',
+          tag: 'player',
+          x: 0,
+          y: 80,
+          width: 56,
+          height: 56,
+          glow: 0.85,
+          tint: [0.0, 0.94, 1.0, 1.0],
+          light: { radius: 0.32, intensity: 1.1, r: 0, g: 0.94, b: 1 },
+          body: new RigidBody2D({ gravityScale: 1 }),
+        })
+      );
     },
-    onUpdate(engine: Engine, dt: number) {
+    onUpdate(${sigEngine}, ${sigDt}) {
       const move = engine.input.getMoveVector();
       const player = engine.scene.get('hero');
       if (player?.body) {
@@ -144,7 +197,7 @@ export function createGameModule() {
   public static async applyActionPlan(
     engine: Engine,
     plan: AIActionPlan,
-    onSwitchTemplate?: (template: 'mountain-platformer' | 'neon-worms') => Promise<void>
+    onSwitchTemplate?: (template: ProjectTemplate) => Promise<void>
   ): Promise<string[]> {
     const codeSnippets: string[] = [];
 

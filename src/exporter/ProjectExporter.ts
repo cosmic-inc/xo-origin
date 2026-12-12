@@ -1,13 +1,15 @@
 /**
  * ProjectExporter.ts — Full-Core Pure-TS WebGL2 Bundle & Single-File HTML5 Exporter
- * - Option A: Single-File Playable HTML5 (WebGL2 + Canvas2D fallback, zero deps, mobile touch + TV D-Pad)
- * - Option B: Clean GitHub Project ZIP bundling the REAL `/src/engine/*` pure-TS WebGL2 Core!
+ * - Option A: Single-File Playable HTML5 (zero deps, mobile touch + TV D-Pad)
+ * - Option B: Clean GitHub Project ZIP bundling `/src/engine/*`, `deploy.yml`,
+ *   `build-apk.yml`, `capacitor.config.json`, and `scripts/patch-android-tv.mjs`
  */
 
 import type { ProjectRecord } from '../hub/AssetSchema';
 import { CodeFormatter } from './CodeFormatter';
 
-// Exact pure-TS engine sources bundled cleanly via Vite `?raw`
+// Exact pure-TS engine & Android TV patcher sources bundled cleanly via Vite `?raw`
+import patchAndroidTvRaw from '../../scripts/patch-android-tv.mjs?raw';
 import engineIndexRaw from '../engine/index.ts?raw';
 import engineCoreRaw from '../engine/core/Engine.ts?raw';
 import sceneRaw from '../engine/core/Scene.ts?raw';
@@ -37,6 +39,11 @@ import proceduralSfxRaw from '../engine/audio/ProceduralSFX.ts?raw';
 import addonLoaderRaw from '../engine/addons/AddonLoader.ts?raw';
 import addonSchemaRaw from '../engine/addons/AddonSchema.ts?raw';
 import hardwareProfilerRaw from '../engine/hardware/HardwareProfiler.ts?raw';
+
+export interface ProjectFileEntry {
+  name: string;
+  content: string;
+}
 
 interface ZipEntry {
   name: string;
@@ -143,6 +150,7 @@ export class ProjectExporter {
   public static buildPlayableHTML(project: ProjectRecord): string {
     const safeTitle = CodeFormatter.escapeHtml(project.name);
     const isWorms = project.template === 'neon-worms';
+    const isShooter = project.template === 'space-shooter';
 
     return `<!doctype html>
 <html lang="en">
@@ -171,7 +179,6 @@ export class ProjectExporter {
       const resize = () => { w = canvas.width = window.innerWidth; h = canvas.height = window.innerHeight; };
       window.addEventListener('resize', resize); resize();
 
-      // WebAudio Procedural SFX
       let audioCtx = null;
       const playTone = (f1, f2, dur, wave = 'triangle') => {
         try {
@@ -187,7 +194,6 @@ export class ProjectExporter {
         } catch {}
       };
 
-      // Unified Input: Multi-Touch Virtual Joystick + Android TV D-Pad + Gamepad
       const keys = new Set();
       let joy = { id: null, ox: 0, oy: 0, x: 0, y: 0, active: false };
       let btnA = false, prevA = false, touchVisible = ('ontouchstart' in window);
@@ -219,13 +225,15 @@ export class ProjectExporter {
       });
 
       const isWorms = ${isWorms ? 'true' : 'false'};
-      let score = 0, camX = 0, camY = 0, coyote = 0, jumpBuf = 0;
-      const player = { x: 0, y: 120, vx: 0, vy: 0, grounded: false };
+      const isShooter = ${isShooter ? 'true' : 'false'};
+      let score = 0, camX = 0, camY = 0, coyote = 0, jumpBuf = 0, fireCd = 0;
+      const player = { x: 0, y: isShooter ? 120 : 100, vx: 0, vy: 0, grounded: false };
       const trail = Array.from({ length: 20 }, () => ({ x: 0, y: 0 }));
       const particles = [];
+      const bolts = [];
       const orbs = Array.from({ length: 16 }, (_, i) => ({
         x: Math.cos(i * 1.4) * 340 + (i - 8) * 110,
-        y: isWorms ? Math.sin(i * 1.7) * 280 : 10 - (i % 3) * 85
+        y: isShooter ? -240 - i * 45 : isWorms ? Math.sin(i * 1.7) * 280 : 10 - (i % 3) * 85
       }));
 
       const FIXED_DT = 1 / 60;
@@ -235,7 +243,33 @@ export class ProjectExporter {
         let my = joy.y + (keys.has('ArrowDown') || keys.has('KeyS') ? 1 : 0) - (keys.has('ArrowUp') || keys.has('KeyW') ? 1 : 0);
         const justA = btnA && !prevA; prevA = btnA;
 
-        if (isWorms) {
+        if (isShooter) {
+          player.x = Math.max(-420, Math.min(420, player.x + mx * 340 * dt));
+          player.y = Math.max(-220, Math.min(240, player.y + my * 300 * dt));
+          fireCd = Math.max(0, fireCd - dt);
+          if (btnA && fireCd <= 0) {
+            fireCd = 0.15;
+            bolts.push({ x: player.x - 10, y: player.y - 20 }, { x: player.x + 10, y: player.y - 20 });
+            playTone(960, 180, 0.14, 'sawtooth');
+          }
+          for (let i = bolts.length - 1; i >= 0; i--) {
+            bolts[i].y -= 640 * dt;
+            if (bolts[i].y < -450) bolts.splice(i, 1);
+          }
+          for (const o of orbs) {
+            o.y += 110 * dt;
+            if (o.y > 320) { o.y = -320; o.x = (Math.random() - 0.5) * 680; }
+            for (let i = bolts.length - 1; i >= 0; i--) {
+              if (Math.hypot(bolts[i].x - o.x, bolts[i].y - o.y) < 26) {
+                bolts.splice(i, 1);
+                score += 50; scoreEl.textContent = 'Score: ' + score;
+                playTone(170, 30, 0.25, 'sine');
+                o.y = -340; o.x = (Math.random() - 0.5) * 680;
+                break;
+              }
+            }
+          }
+        } else if (isWorms) {
           const spd = btnA ? 370 : 230;
           player.vx = mx * spd; player.vy = my * spd;
           player.x += player.vx * dt; player.y += player.vy * dt;
@@ -258,33 +292,34 @@ export class ProjectExporter {
           if (player.y > 160) { player.y = 160; player.vy = 0; player.grounded = true; }
         }
 
-        for (const o of orbs) {
-          if (Math.hypot(o.x - player.x, o.y - player.y) < 38) {
-            score += 25; scoreEl.textContent = 'Score: ' + score;
-            playTone(880, 1420, 0.22, 'sine');
-            for (let k = 0; k < 10; k++) {
-              const a = Math.random() * Math.PI * 2, s = 60 + Math.random() * 140;
-              particles.push({ x: o.x, y: o.y, vx: Math.cos(a)*s, vy: Math.sin(a)*s, life: 0.5 });
+        if (!isShooter) {
+          for (const o of orbs) {
+            if (Math.hypot(o.x - player.x, o.y - player.y) < 38) {
+              score += 25; scoreEl.textContent = 'Score: ' + score;
+              playTone(880, 1420, 0.22, 'sine');
+              for (let k = 0; k < 10; k++) {
+                const a = Math.random() * Math.PI * 2, s = 60 + Math.random() * 140;
+                particles.push({ x: o.x, y: o.y, vx: Math.cos(a)*s, vy: Math.sin(a)*s, life: 0.5 });
+              }
+              o.x += (Math.random() - 0.5) * 700;
+              if (isWorms) o.y += (Math.random() - 0.5) * 450;
             }
-            o.x += (Math.random() - 0.5) * 700;
-            if (isWorms) o.y += (Math.random() - 0.5) * 450;
           }
         }
         for (let i = particles.length - 1; i >= 0; i--) {
           const p = particles[i]; p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt;
           if (p.life <= 0) particles.splice(i, 1);
         }
-        camX += (player.x - camX) * (1 - Math.exp(-7 * dt));
-        camY += (player.y - camY) * (1 - Math.exp(-7 * dt));
+        camX += ((isShooter ? player.x * 0.35 : player.x) - camX) * (1 - Math.exp(-7 * dt));
+        camY += ((isShooter ? player.y * 0.2 : player.y) - camY) * (1 - Math.exp(-7 * dt));
       }
 
       function render() {
         const grad = ctx.createLinearGradient(0, 0, 0, h);
-        grad.addColorStop(0, '#070916'); grad.addColorStop(1, isWorms ? '#12082E' : '#4A2056');
+        grad.addColorStop(0, '#070916'); grad.addColorStop(1, isShooter ? '#0A0620' : isWorms ? '#12082E' : '#4A2056');
         ctx.fillStyle = grad; ctx.fillRect(0, 0, w, h);
 
-        // Parallax mountain silhouette
-        if (!isWorms) {
+        if (!isWorms && !isShooter) {
           ctx.fillStyle = '#1D1438';
           ctx.beginPath(); ctx.moveTo(0, h);
           for (let sx = 0; sx <= w + 120; sx += 120) {
@@ -298,15 +333,20 @@ export class ProjectExporter {
         ctx.save();
         ctx.translate(w / 2 - camX, h / 2 - camY);
 
-        if (!isWorms) {
+        if (!isWorms && !isShooter) {
           ctx.fillStyle = '#0F172A'; ctx.fillRect(-4000, 186, 8000, 260);
           ctx.fillStyle = '#10B981'; ctx.fillRect(-4000, 186, 8000, 6);
         }
 
+        for (const b of bolts) {
+          ctx.shadowColor = '#00F0FF'; ctx.shadowBlur = 16;
+          ctx.fillStyle = '#00F0FF'; ctx.fillRect(b.x - 2, b.y - 12, 4, 18);
+        }
+
         for (const o of orbs) {
-          ctx.shadowColor = '#00F0FF'; ctx.shadowBlur = 18;
-          ctx.fillStyle = '#00F0FF';
-          ctx.beginPath(); ctx.arc(o.x, o.y, 11, 0, Math.PI * 2); ctx.fill();
+          ctx.shadowColor = isShooter ? '#FF3B5C' : '#00F0FF'; ctx.shadowBlur = 18;
+          ctx.fillStyle = isShooter ? '#FF3B5C' : '#00F0FF';
+          ctx.beginPath(); ctx.arc(o.x, o.y, isShooter ? 15 : 11, 0, Math.PI * 2); ctx.fill();
         }
         for (const p of particles) {
           ctx.fillStyle = 'rgba(0,240,255,' + Math.max(0, p.life * 2) + ')';
@@ -349,9 +389,11 @@ export class ProjectExporter {
 `;
   }
 
-  public static buildGitHubZip(project: ProjectRecord): Blob {
-    const enc = new TextEncoder();
+  public static getProjectFileEntries(project: ProjectRecord): ProjectFileEntry[] {
     const slug = CodeFormatter.slugify(project.name);
+    const appId = `com.xoorigin.${slug.replace(/[^a-z0-9]/g, '') || 'game'}`;
+    const isJS = project.language === 'js-webgl2' || project.language === 'html5-canvas';
+    const gameEntryFile = isJS ? 'src/game.js' : 'src/game.ts';
 
     const pkg = JSON.stringify(
       {
@@ -361,7 +403,7 @@ export class ProjectExporter {
         type: 'module',
         scripts: {
           dev: 'vite',
-          build: 'tsc --noEmit && vite build',
+          build: isJS ? 'vite build' : 'tsc --noEmit && vite build',
           preview: 'vite preview',
         },
         devDependencies: {
@@ -380,6 +422,7 @@ export class ProjectExporter {
           lib: ['ES2022', 'DOM', 'DOM.Iterable'],
           module: 'ESNext',
           moduleResolution: 'bundler',
+          allowJs: true,
           strict: true,
           noEmit: true,
           skipLibCheck: true,
@@ -397,11 +440,23 @@ export default defineConfig({
 });
 `;
 
+    const capacitorConfig = JSON.stringify(
+      {
+        appId,
+        appName: project.name,
+        webDir: 'dist',
+        server: { androidScheme: 'https' },
+        android: { allowMixedContent: true },
+      },
+      null,
+      2
+    );
+
     const indexHtml = `<!doctype html>
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
     <title>${CodeFormatter.escapeHtml(project.name)} — XO Origin WebGL2</title>
     <style>
       html, body, #app { width: 100%; height: 100%; margin: 0; background: #000; overflow: hidden; touch-action: none; }
@@ -416,7 +471,7 @@ export default defineConfig({
 `;
 
     const mainTs = `import { Engine } from './engine';
-import { createGameModule } from './game';
+import { createGameModule } from './${isJS ? 'game.js' : 'game'}';
 
 const canvas = document.getElementById('xo-canvas') as HTMLCanvasElement;
 const container = document.getElementById('app') as HTMLElement;
@@ -432,10 +487,11 @@ void engine.loadModule(createGameModule()).then(() => {
 });
 `;
 
-    const workflow = `name: Deploy ${project.name}
+    const deployWorkflow = `name: Deploy ${project.name}
 on:
   push:
     branches: ["main"]
+  workflow_dispatch:
 permissions:
   contents: read
   pages: write
@@ -464,13 +520,52 @@ jobs:
         uses: actions/deploy-pages@v4
 `;
 
+    const apkWorkflow = `name: Build Android & TV APK (${project.name})
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with: { version: 10 }
+      - uses: actions/setup-node@v4
+        with: { node-version: "22", cache: "pnpm" }
+      - uses: actions/setup-java@v4
+        with: { distribution: "temurin", java-version: "17" }
+      - uses: android-actions/setup-android@v3
+      - run: |
+          pnpm install
+          pnpm build
+      - run: |
+          pnpm add -D @capacitor/core@^6.2.0 @capacitor/cli@^6.2.0 @capacitor/android@^6.2.0
+          npx cap add android
+          node scripts/patch-android-tv.mjs
+          npx cap sync android
+      - run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${slug}-android-tv-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+`;
+
     const readme = `# ${project.name}
 
 Built with **XO Origin 2D WebGL2 Game Engine** (Pure TypeScript Engine Core, zero React overhead).
 
 - **Template**: \`${project.template}\`
+- **Language**: \`${project.language}\`
 - **Renderer**: WebGL2 Batch Renderer (CAS + Bloom + 2D Point Lighting + ACES Tone Mapping) + Canvas2D Fallback
 - **Controls**: Multi-Touch Virtual Joystick (Mobile) + Android TV D-Pad & Gamepad API
+- **GitHub Pipelines**:
+  - \`.github/workflows/deploy.yml\` -> Auto-deploys to GitHub Pages
+  - \`.github/workflows/build-apk.yml\` -> Auto-builds universal Phone + Android TV Debug APK
 
 ## Run Locally
 \`\`\`bash
@@ -479,49 +574,74 @@ pnpm dev
 \`\`\`
 `;
 
-    const entries: ZipEntry[] = [
-      { name: 'index.html', data: enc.encode(indexHtml) },
-      { name: 'standalone.html', data: enc.encode(this.buildPlayableHTML(project)) },
-      { name: 'package.json', data: enc.encode(pkg) },
-      { name: 'tsconfig.json', data: enc.encode(tsconfig) },
-      { name: 'vite.config.ts', data: enc.encode(viteConfig) },
-      { name: 'README.md', data: enc.encode(readme) },
-      { name: 'assets.json', data: enc.encode(JSON.stringify(project.assets, null, 2)) },
-      { name: '.github/workflows/deploy.yml', data: enc.encode(workflow) },
-      { name: 'src/main.ts', data: enc.encode(mainTs) },
-      { name: 'src/game.ts', data: enc.encode(CodeFormatter.formatScript(project.code)) },
+    const files: ProjectFileEntry[] = [
+      { name: 'index.html', content: indexHtml },
+      { name: 'standalone.html', content: this.buildPlayableHTML(project) },
+      { name: 'package.json', content: pkg },
+      { name: 'tsconfig.json', content: tsconfig },
+      { name: 'vite.config.ts', content: viteConfig },
+      { name: 'capacitor.config.json', content: capacitorConfig },
+      { name: 'scripts/patch-android-tv.mjs', content: patchAndroidTvRaw },
+      { name: 'README.md', content: readme },
+      { name: 'assets.json', content: JSON.stringify(project.assets, null, 2) },
+      { name: '.github/workflows/deploy.yml', content: deployWorkflow },
+      { name: '.github/workflows/build-apk.yml', content: apkWorkflow },
+      { name: 'src/main.ts', content: mainTs },
+      { name: gameEntryFile, content: CodeFormatter.formatScript(project.code) },
       // Full Pure-TS Engine Core
-      { name: 'src/engine/index.ts', data: enc.encode(engineIndexRaw) },
-      { name: 'src/engine/core/Engine.ts', data: enc.encode(engineCoreRaw) },
-      { name: 'src/engine/core/Scene.ts', data: enc.encode(sceneRaw) },
-      { name: 'src/engine/core/Entity.ts', data: enc.encode(entityRaw) },
-      { name: 'src/engine/core/EventBus.ts', data: enc.encode(eventBusRaw) },
-      { name: 'src/engine/core/Sandbox.ts', data: enc.encode(sandboxRaw) },
-      { name: 'src/engine/core/ObjectPool.ts', data: enc.encode(objectPoolRaw) },
-      { name: 'src/engine/core/ScriptRunner.ts', data: enc.encode(scriptRunnerRaw) },
-      { name: 'src/engine/graphics/Renderer.ts', data: enc.encode(rendererRaw) },
-      { name: 'src/engine/graphics/WebGL2Renderer.ts', data: enc.encode(webgl2RendererRaw) },
-      { name: 'src/engine/graphics/Canvas2DFallback.ts', data: enc.encode(canvas2dFallbackRaw) },
-      { name: 'src/engine/graphics/ShaderLibrary.ts', data: enc.encode(shaderLibRaw) },
-      { name: 'src/engine/graphics/ParallaxSystem.ts', data: enc.encode(parallaxRaw) },
-      { name: 'src/engine/graphics/ParticleSystem.ts', data: enc.encode(particlesRaw) },
-      { name: 'src/engine/graphics/TextureAtlas.ts', data: enc.encode(textureAtlasRaw) },
-      { name: 'src/engine/graphics/Camera2D.ts', data: enc.encode(camera2dRaw) },
-      { name: 'src/engine/graphics/SpriteAnimator.ts', data: enc.encode(spriteAnimatorRaw) },
-      { name: 'src/engine/graphics/Tilemap.ts', data: enc.encode(tilemapRaw) },
-      { name: 'src/engine/physics/PhysicsWorld.ts', data: enc.encode(physicsWorldRaw) },
-      { name: 'src/engine/physics/RigidBody2D.ts', data: enc.encode(rigidBodyRaw) },
-      { name: 'src/engine/physics/PhysicsWorker.ts', data: enc.encode(physicsWorkerRaw) },
-      { name: 'src/engine/input/InputManager.ts', data: enc.encode(inputManagerRaw) },
-      { name: 'src/engine/input/VirtualJoystick.ts', data: enc.encode(virtualJoystickRaw) },
-      { name: 'src/engine/input/TVRemoteAdapter.ts', data: enc.encode(tvRemoteRaw) },
-      { name: 'src/engine/audio/AudioEngine.ts', data: enc.encode(audioEngineRaw) },
-      { name: 'src/engine/audio/ProceduralSFX.ts', data: enc.encode(proceduralSfxRaw) },
-      { name: 'src/engine/addons/AddonLoader.ts', data: enc.encode(addonLoaderRaw) },
-      { name: 'src/engine/addons/AddonSchema.ts', data: enc.encode(addonSchemaRaw) },
-      { name: 'src/engine/hardware/HardwareProfiler.ts', data: enc.encode(hardwareProfilerRaw) },
+      { name: 'src/engine/index.ts', content: engineIndexRaw },
+      { name: 'src/engine/core/Engine.ts', content: engineCoreRaw },
+      { name: 'src/engine/core/Scene.ts', content: sceneRaw },
+      { name: 'src/engine/core/Entity.ts', content: entityRaw },
+      { name: 'src/engine/core/EventBus.ts', content: eventBusRaw },
+      { name: 'src/engine/core/Sandbox.ts', content: sandboxRaw },
+      { name: 'src/engine/core/ObjectPool.ts', content: objectPoolRaw },
+      { name: 'src/engine/core/ScriptRunner.ts', content: scriptRunnerRaw },
+      { name: 'src/engine/graphics/Renderer.ts', content: rendererRaw },
+      { name: 'src/engine/graphics/WebGL2Renderer.ts', content: webgl2RendererRaw },
+      { name: 'src/engine/graphics/Canvas2DFallback.ts', content: canvas2dFallbackRaw },
+      { name: 'src/engine/graphics/ShaderLibrary.ts', content: shaderLibRaw },
+      { name: 'src/engine/graphics/ParallaxSystem.ts', content: parallaxRaw },
+      { name: 'src/engine/graphics/ParticleSystem.ts', content: particlesRaw },
+      { name: 'src/engine/graphics/TextureAtlas.ts', content: textureAtlasRaw },
+      { name: 'src/engine/graphics/Camera2D.ts', content: camera2dRaw },
+      { name: 'src/engine/graphics/SpriteAnimator.ts', content: spriteAnimatorRaw },
+      { name: 'src/engine/graphics/Tilemap.ts', content: tilemapRaw },
+      { name: 'src/engine/physics/PhysicsWorld.ts', content: physicsWorldRaw },
+      { name: 'src/engine/physics/RigidBody2D.ts', content: rigidBodyRaw },
+      { name: 'src/engine/physics/PhysicsWorker.ts', content: physicsWorkerRaw },
+      { name: 'src/engine/input/InputManager.ts', content: inputManagerRaw },
+      { name: 'src/engine/input/VirtualJoystick.ts', content: virtualJoystickRaw },
+      { name: 'src/engine/input/TVRemoteAdapter.ts', content: tvRemoteRaw },
+      { name: 'src/engine/audio/AudioEngine.ts', content: audioEngineRaw },
+      { name: 'src/engine/audio/ProceduralSFX.ts', content: proceduralSfxRaw },
+      { name: 'src/engine/addons/AddonLoader.ts', content: addonLoaderRaw },
+      { name: 'src/engine/addons/AddonSchema.ts', content: addonSchemaRaw },
+      { name: 'src/engine/hardware/HardwareProfiler.ts', content: hardwareProfilerRaw },
     ];
 
+    if (project.language === 'rust-wasm') {
+      files.push(
+        {
+          name: 'rust-core/Cargo.toml',
+          content: `[package]\nname = "${slug.replace(/-/g, '_')}_core"\nversion = "0.1.0"\nedition = "2021"\n\n[lib]\ncrate-type = ["cdylib"]\n\n[dependencies]\nwasm-bindgen = "0.2"\n`,
+        },
+        {
+          name: 'rust-core/src/lib.rs',
+          content: `use wasm_bindgen::prelude::*;\n\n#[wasm_bindgen]\npub fn step_physics(x: f32, y: f32, vx: f32, vy: f32, dt: f32) -> Vec<f32> {\n    vec![x + vx * dt, y + vy * dt]\n}\n`,
+        }
+      );
+    }
+
+    return files;
+  }
+
+  public static buildGitHubZip(project: ProjectRecord): Blob {
+    const enc = new TextEncoder();
+    const entries: ZipEntry[] = this.getProjectFileEntries(project).map((f) => ({
+      name: f.name,
+      data: enc.encode(f.content),
+    }));
     return buildZip(entries);
   }
 

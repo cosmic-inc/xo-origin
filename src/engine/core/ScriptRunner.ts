@@ -30,6 +30,10 @@ export class ScriptRunner {
       .replace(/^\s*export\s+default\s+/gm, 'return ')
       .replace(/^\s*export\s+(?=(async\s+)?function\b|const\b|let\b|class\b)/gm, '');
 
+    // Strip TypeScript interface/type declarations if present
+    code = code.replace(/^\s*(?:export\s+)?interface\s+\w+\s*\{[\s\S]*?\}\s*$/gm, '');
+    code = code.replace(/^\s*(?:export\s+)?type\s+\w+\s*=[^;]+;\s*$/gm, '');
+
     // Strip parameter type annotations like `(engine: Engine, dt: number)` -> `(engine, dt)`
     code = code.replace(/(\b[a-zA-Z_$][\w$]*)\s*:\s*(?:Engine|Entity|Renderer|Camera2D|number|string|boolean|void|unknown|any)(?:\[\])?/g, '$1');
     // Strip return type annotations like `): void {` or `): Promise<void> {`

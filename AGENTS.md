@@ -2,7 +2,21 @@
 
 XO Origin is a pure-TypeScript, zero-crash 2D WebGL2 Game Engine built for **Mobile Touch** and **Android Smart TV (D-Pad)**.
 
-## 1. Built-in Live MCP Bridge (`window.__XO_ORIGIN_MCP__`)
+## 1. Installable MCP Server (`mcp-server/server.mjs`)
+Any MCP-compatible AI client (Anti-Gravity CLI, Claude Desktop, Cursor) can connect directly to XO Origin via stdio:
+```json
+{
+  "mcpServers": {
+    "xo-origin": {
+      "command": "node",
+      "args": ["/data/user/0/ai.antigem/files/home/projects/xo-origin/mcp-server/server.mjs"]
+    }
+  }
+}
+```
+MCP Tools: `xo_architect_questions`, `xo_scaffold_game`, `xo_write_game_script`, `xo_verify_project`, `xo_push_github`, `xo_list_hub_assets`.
+
+## 2. Built-in Live Browser MCP Bridge (`window.__XO_ORIGIN_MCP__`)
 When the Studio Viewport is running, `XOAgentBridge` mounts `window.__XO_ORIGIN_MCP__` with deterministic tools:
 - `xo_get_telemetry()` — Returns FPS, renderer backend (`webgl2` | `canvas2d`), hardware tier, active input mode, entity count, and particle count.
 - `xo_get_scene()` — Lists all active entities (`id`, `name`, `tag`, `x`, `y`, `width`, `height`, `glow`).
