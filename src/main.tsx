@@ -1,10 +1,10 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { SplitIdeWorkspace } from './core/workspace/SplitIdeWorkspace';
 import './index.css';
-import App from './studio/App';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    <SplitIdeWorkspace />
   </StrictMode>
 );
